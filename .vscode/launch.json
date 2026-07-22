@@ -15,7 +15,8 @@
             "name": "ClienteServiceApplication",
             "request": "launch",
             "mainClass": "com.microservicios.cliente.ClienteServiceApplication",
-            "projectName": "cliente-service"
+            "projectName": "cliente-service",
+            "vmArgs": " -Dcom.sun.management.jmxremote"
         },
         {
             "type": "java",
@@ -23,6 +24,26 @@
             "request": "launch",
             "mainClass": "com.microservicios.pedido.PedidoServiceApplication",
             "projectName": "pedido-service"
+        },
+        {
+            "type": "java",
+            "name": "Spring Boot-ConfigServerApplication<config-server>",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "mainClass": "com.microservicios.config_server.ConfigServerApplication",
+            "projectName": "config-server",
+            "args": "",
+            "envFile": "${workspaceFolder}/.env"
+        },
+        {
+            "type": "java",
+            "name": "Spring Boot-EurekaServerApplication<eureka-server>",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "mainClass": "com.microservicios.eureka_server.EurekaServerApplication",
+            "projectName": "eureka-server",
+            "args": "",
+            "envFile": "${workspaceFolder}/.env"
         }
     ]
 }

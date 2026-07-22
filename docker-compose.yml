@@ -1,24 +1,59 @@
 version: '3.8'
 
+# NOTA: el servicio mysql-db fue eliminado a propósito.
+# La base de datos la provee el contenedor externo "mysql-db2"
+# (creado manualmente, fuera de este compose), conectado a esta
+# red con el alias "mysql-db" para que los demás servicios lo
+# resuelvan igual que antes. Ver instrucciones al final de este
+# archivo antes de correr `docker-compose up`.
+
 services:
 
-  mysql-db:
-    image: mysql:8.0
-    container_name: mysql-db
-    restart: always
+  keycloak:
+    image: quay.io/keycloak/keycloak:24.0.1
+    container_name: keycloak
+    command: start-dev
     environment:
-      MYSQL_ROOT_PASSWORD: 123456
-      MYSQL_DATABASE: microservicios_db
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin123
     ports:
-      - "3306:3306"
-    volumes:
-      - mysql_data:/var/lib/mysql
+      - "8080:8080"
+    networks:
+      - microservicios-net
+
+  config-server:
+    build:
+      context: ./config-server
+      dockerfile: Dockerfile
+    container_name: config-server
+    restart: always
+    ports:
+      - "8888:8888"
     networks:
       - microservicios-net
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
-      interval: 10s
-      timeout: 5s
+      test: ["CMD-SHELL", "curl -f http://localhost:8888/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+
+  eureka-server:
+    build:
+      context: ./eureka-server
+      dockerfile: Dockerfile
+    container_name: eureka-server
+    restart: always
+    ports:
+      - "8761:8761"
+    depends_on:
+      config-server:
+        condition: service_healthy
+    networks:
+      - microservicios-net
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8761/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 10s
       retries: 5
 
   cliente-service:
@@ -32,9 +67,14 @@ services:
     environment:
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql-db:3306/microservicios_db
       SPRING_DATASOURCE_USERNAME: root
-      SPRING_DATASOURCE_PASSWORD: root123
+      SPRING_DATASOURCE_PASSWORD: 123456
+      SPRING_CONFIG_IMPORT: optional:configserver:http://config-server:8888
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/microservicios-realm/protocol/openid-connect/certs
     depends_on:
-      mysql-db:
+      config-server:
+        condition: service_healthy
+      eureka-server:
         condition: service_healthy
     networks:
       - microservicios-net
@@ -50,19 +90,45 @@ services:
     environment:
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql-db:3306/microservicios_db
       SPRING_DATASOURCE_USERNAME: root
-      SPRING_DATASOURCE_PASSWORD: root123
+      SPRING_DATASOURCE_PASSWORD: 123456
+      SPRING_CONFIG_IMPORT: optional:configserver:http://config-server:8888
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
       CLIENTE_SERVICE_URL: http://cliente-service:8081
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/microservicios-realm/protocol/openid-connect/certs
     depends_on:
-      mysql-db:
+      config-server:
+        condition: service_healthy
+      eureka-server:
         condition: service_healthy
       cliente-service:
         condition: service_started
     networks:
       - microservicios-net
 
-volumes:
-  mysql_data:
-
 networks:
   microservicios-net:
     driver: bridge
+
+# ─────────────────────────────────────────────────────────────
+# PASOS ANTES DE "docker-compose up --build" (una sola vez):
+#
+# 1. Levanta este compose una primera vez SIN datasource todavía
+#    disponible (va a fallar en cliente/pedido-service, es normal):
+#      docker-compose up -d config-server eureka-server keycloak
+#
+#    Esto crea la red. Verifica su nombre exacto:
+#      docker network ls
+#    (normalmente <nombre_carpeta>_microservicios-net)
+#
+# 2. Asegúrate que mysql-db2 esté corriendo:
+#      docker start mysql-db2
+#
+# 3. Conecta mysql-db2 a la red del compose con el alias "mysql-db":
+#      docker network connect <nombre_carpeta>_microservicios-net mysql-db2 --alias mysql-db
+#
+# 4. Ya puedes correr todo el stack normalmente:
+#      docker-compose up --build
+#
+# Nota: si algún día eliminas/recreas mysql-db2, repite el paso 3
+# (el alias de red no persiste al recrear el contenedor).
+# ─────────────────────────────────────────────────────────────
